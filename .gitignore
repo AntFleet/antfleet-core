@@ -1,0 +1,21 @@
+node_modules
+dist
+coverage
+.vitest-cache
+*.tsbuildinfo
+
+# env
+.env
+.env.local
+.env.*.local
+
+# os
+.DS_Store
+
+# editor
+.vscode
+.idea
+
+# oh-my-claudecode session state
+.omc
+

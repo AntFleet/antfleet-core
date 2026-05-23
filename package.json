@@ -1,0 +1,80 @@
+{
+  "name": "@antfleet/core",
+  "version": "0.1.0",
+  "description": "The trust layer for code written by agents. Two frontier models, unanimous review, SHA-pinned receipts.",
+  "license": "MIT",
+  "homepage": "https://www.antfleet.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AntFleet/antfleet-core.git"
+  },
+  "keywords": [
+    "ai-agents",
+    "code-review",
+    "agentic",
+    "llm",
+    "trust-layer"
+  ],
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md",
+    "AUTHORS.md",
+    "LICENSE"
+  ],
+  "exports": {
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "default": "./dist/schema.js"
+    },
+    "./providers/agreement": {
+      "types": "./dist/providers/agreement.d.ts",
+      "default": "./dist/providers/agreement.js"
+    },
+    "./providers/stacked": {
+      "types": "./dist/providers/stacked.d.ts",
+      "default": "./dist/providers/stacked.js"
+    },
+    "./providers/anthropic": {
+      "types": "./dist/providers/anthropic.d.ts",
+      "default": "./dist/providers/anthropic.js"
+    },
+    "./providers/openai": {
+      "types": "./dist/providers/openai.d.ts",
+      "default": "./dist/providers/openai.js"
+    },
+    "./providers/openrouter": {
+      "types": "./dist/providers/openrouter.d.ts",
+      "default": "./dist/providers/openrouter.js"
+    },
+    "./providers/patch-gate": {
+      "types": "./dist/providers/patch-gate.d.ts",
+      "default": "./dist/providers/patch-gate.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.96.0",
+    "openai": "^6.37.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "tsx": "^4.22.0",
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.6"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@11.1.2",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}
