@@ -35,19 +35,41 @@ export type EvidenceRef = z.infer<typeof evidenceRefSchema>;
 
 export const reviewOutputSchema = z.object({
   findings: z.array(
-    z.object({
-      title: z.string(),
-      category: z.enum(findingCategories),
-      severity: z.enum(["critical", "high", "medium", "low"]),
-      confidence: z.enum(["high", "medium", "low"]),
-      evidence: z.array(evidenceRefSchema),
-      reasoning: z.string(),
-      reproduction: z.string().nullable(),
-      recommendation: z.string(),
-      whyTestsDoNotAlreadyCoverThis: z.string(),
-      suggestedRegressionTest: z.string().nullable(),
-      minimumFixScope: z.string(),
-    }),
+    z
+      .object({
+        title: z.string(),
+        category: z.enum(findingCategories),
+        severity: z.enum(["critical", "high", "medium", "low"]),
+        confidence: z.enum(["high", "medium", "low"]),
+        evidence: z.array(evidenceRefSchema),
+        reasoning: z.string(),
+        reproduction: z.string().nullable(),
+        recommendation: z.string(),
+        whyTestsDoNotAlreadyCoverThis: z.string(),
+        suggestedRegressionTest: z.string().nullable(),
+        minimumFixScope: z.string(),
+        // Set when severity hinges on whether the flagged behavior is
+        // intentional design rather than a bug. The transform below caps
+        // such findings at "medium" so a policy-review false-positive
+        // cannot enter the gate as a blocking critical/high.
+        requiresPolicyReview: z.boolean().optional().default(false),
+        // Set when a finding's root cause lives in an external dependency
+        // (npm package, imported contract, upstream SDK) rather than the
+        // reviewed files. Null when the bug is in the reviewed code.
+        upstreamOrigin: z
+          .object({ package: z.string(), reason: z.string() })
+          .nullable()
+          .optional()
+          .default(null),
+      })
+      .transform((finding) => ({
+        ...finding,
+        severity:
+          finding.requiresPolicyReview &&
+          (finding.severity === "critical" || finding.severity === "high")
+            ? ("medium" as const)
+            : finding.severity,
+      })),
   ),
   inspected: z.object({
     files: z.array(z.string()),
@@ -137,6 +159,8 @@ export const reviewJsonSchema = {
           "whyTestsDoNotAlreadyCoverThis",
           "suggestedRegressionTest",
           "minimumFixScope",
+          "requiresPolicyReview",
+          "upstreamOrigin",
         ],
         properties: {
           title: { type: "string" },
@@ -163,6 +187,21 @@ export const reviewJsonSchema = {
           whyTestsDoNotAlreadyCoverThis: { type: "string" },
           suggestedRegressionTest: { anyOf: [{ type: "string" }, { type: "null" }] },
           minimumFixScope: { type: "string" },
+          requiresPolicyReview: { type: "boolean" },
+          upstreamOrigin: {
+            anyOf: [
+              {
+                type: "object",
+                additionalProperties: false,
+                required: ["package", "reason"],
+                properties: {
+                  package: { type: "string" },
+                  reason: { type: "string" },
+                },
+              },
+              { type: "null" },
+            ],
+          },
         },
       },
     },
