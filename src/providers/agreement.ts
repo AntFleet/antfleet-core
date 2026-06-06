@@ -111,10 +111,13 @@ export function mergeFindings(
   const disagreements: Disagreement[] = [];
   for (const cluster of clusters.values()) {
     const providers = uniqueSorted(cluster.map((t) => t.provider));
-    const representative = pickRepresentative(cluster.map((t) => t.finding));
-    if (providers.length >= threshold) {
-      agreed.push(representative);
+    const qualifyingFindings = cluster
+      .filter((candidate) => directSupportProviders(candidate, cluster).length >= threshold)
+      .map((candidate) => candidate.finding);
+    if (qualifyingFindings.length > 0) {
+      agreed.push(pickRepresentative(qualifyingFindings));
     } else {
+      const representative = pickRepresentative(cluster.map((t) => t.finding));
       disagreements.push({
         providers,
         finding: representative,
@@ -124,6 +127,20 @@ export function mergeFindings(
   }
 
   return { agreed, disagreements };
+}
+
+function directSupportProviders(
+  candidate: { provider: string; finding: Finding },
+  cluster: Array<{ provider: string; finding: Finding }>,
+): string[] {
+  const providers = new Set<string>([candidate.provider]);
+  for (const tagged of cluster) {
+    if (tagged.provider === candidate.provider) continue;
+    if (findingsAgree(candidate.finding, tagged.finding)) {
+      providers.add(tagged.provider);
+    }
+  }
+  return Array.from(providers).toSorted();
 }
 
 function thresholdFor(mode: AgreementMode, total: number): number {
@@ -142,7 +159,7 @@ function evidenceOverlaps(a: Finding["evidence"], b: Finding["evidence"]): boole
       if (normalizePath(ea.path) !== normalizePath(eb.path)) {
         continue;
       }
-      if (lineRangesOverlap(ea.startLine, ea.endLine, eb.startLine, eb.endLine)) {
+      if (evidenceEntriesOverlap(ea, eb)) {
         return true;
       }
     }
@@ -160,17 +177,22 @@ function lineRangesOverlap(
   bStart: number | null,
   bEnd: number | null,
 ): boolean {
-  if (aStart === null && aEnd === null) {
-    return true;
-  }
-  if (bStart === null && bEnd === null) {
-    return true;
-  }
+  if ((aStart === null && aEnd === null) || (bStart === null && bEnd === null)) return false;
   const aS = aStart ?? aEnd ?? 0;
   const aE = aEnd ?? aStart ?? 0;
   const bS = bStart ?? bEnd ?? 0;
   const bE = bEnd ?? bStart ?? 0;
   return aS <= bE && bS <= aE;
+}
+
+function evidenceEntriesOverlap(
+  a: Finding["evidence"][number],
+  b: Finding["evidence"][number],
+): boolean {
+  if (lineRangesOverlap(a.startLine, a.endLine, b.startLine, b.endLine)) return true;
+  if (a.symbol !== null && b.symbol !== null && a.symbol === b.symbol) return true;
+  if (a.quote !== null && b.quote !== null && a.quote === b.quote) return true;
+  return false;
 }
 
 function pickRepresentative(findings: Finding[]): Finding {
