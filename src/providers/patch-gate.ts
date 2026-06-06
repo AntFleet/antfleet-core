@@ -21,15 +21,24 @@
 //   - One provider proposed, the other did not → `models_disagreed`
 //   - All providers errored → `generation_error`
 
-// Declared in this file (rather than imported) so the gate is self-contained;
-// the orchestrator that fans out per-(finding × provider) calls produces
-// this shape, and the gate consumes it.
+// Re-declared structurally so this module doesn't take a dep on the web
+// app's lib/. The orchestrator emits this shape and we consume it.
 export type PatchSkipReason =
   | "models_disagreed"
   | "outside_diff_hunk"
   | "generation_error"
   | "disabled"
   | "size_cap";
+
+// Token spend for one provider call. Structurally re-declared (same shape
+// as types.ts TokenUsage) so patch-gate keeps zero deps on the web app /
+// types module. Null when the provider made no billable call (precheck
+// skip) or the SDK omitted usage. The patch-agent layer sums these into
+// reviews.cost_patch_usd and persists the per-finding split.
+export type ProviderPatchUsage = {
+  inputTokens: number;
+  outputTokens: number;
+};
 
 export type ProviderPatchProposal = {
   providerName: string;
@@ -42,7 +51,16 @@ export type ProviderPatchProposal = {
   modelId: string | null;
   skipReason: PatchSkipReason | null;
   rationale: string | null;
+  // Token spend for this (finding × provider) call. Null when no billable
+  // call was made (precheck skip) or the response omitted usage.
+  usage: ProviderPatchUsage | null;
 };
+
+export type PatchSelector =
+  | "deterministic-opus"
+  | "no-opus-deterministic-skip"
+  | "no-gpt5-deterministic-skip"
+  | "no-candidates";
 
 export type PatchDecision = {
   findingId: string;
@@ -53,20 +71,28 @@ export type PatchDecision = {
   modelId: string | null;
   // Non-null exactly when patch is null.
   skipReason: PatchSkipReason | null;
+  // Eval Phase 0 — dual-candidate persistence. These fields are additive;
+  // existing callers that only read patch/modelId/skipReason are unaffected.
+  candidates: { opus: string | null; gpt5: string | null };
+  // Provider-side explanation returned by proposePatch. This is operator
+  // observability only: rendered comments still show only shipped patches.
+  rationales?: { opus: string | null; gpt5: string | null };
+  selector: PatchSelector;
 };
 
-// Deterministic winner. v1.5 hard-codes anthropic; revisit once we have an
-// eval harness and can move to a quality-based selection.
+// Deterministic winner. PR3 hard-codes anthropic; revisit when the eval
+// harness lands and we can move to a quality-based selection.
 const WINNING_PROVIDER = "anthropic";
 
 /**
  * Decide the patch outcome for every findingId represented in `proposals`.
- * Pure function — caller is responsible for persisting the result.
+ * Pure function — caller persists the resulting PatchDecision[] into
+ * finding_status via the queries layer.
  *
  * Inputs are NOT required to be aligned by findingId; this function groups
  * them. A findingId with only one provider's proposal yields
  * `models_disagreed` (the other provider must have been missing from the
- * input — that itself is a degenerate case the gate refuses
+ * orchestrator's input — that itself is a degenerate case the gate refuses
  * to ship through).
  */
 export function decidePatchOutcomes(proposals: readonly ProviderPatchProposal[]): PatchDecision[] {
@@ -81,6 +107,18 @@ export function decidePatchOutcomes(proposals: readonly ProviderPatchProposal[])
 
 function decideOne(findingId: string, group: readonly ProviderPatchProposal[]): PatchDecision {
   const withPatch = group.filter((p) => p.patch !== null);
+
+  // Extract per-provider candidates for eval persistence.
+  const anthropicProposal = group.find((p) => p.providerName === WINNING_PROVIDER);
+  const openaiProposal = group.find((p) => p.providerName === "openai");
+  const candidates = {
+    opus: anthropicProposal?.patch ?? null,
+    gpt5: openaiProposal?.patch ?? null,
+  };
+  const rationales = {
+    opus: anthropicProposal?.rationale ?? null,
+    gpt5: openaiProposal?.rationale ?? null,
+  };
 
   // Happy path: every provider in the group proposed a patch. Ship the
   // anthropic one. Tolerant of additional providers (future stack growth)
@@ -99,6 +137,9 @@ function decideOne(findingId: string, group: readonly ProviderPatchProposal[]): 
       // null value so the receipt comment doesn't say "(model: null)".
       modelId: anthropic.modelId ?? WINNING_PROVIDER,
       skipReason: null,
+      candidates,
+      rationales,
+      selector: "deterministic-opus",
     };
   }
 
@@ -107,11 +148,16 @@ function decideOne(findingId: string, group: readonly ProviderPatchProposal[]): 
   // a structural reason on the declining side — prefer that when it's
   // more informative than the generic "disagreed".
   if (withPatch.length > 0) {
+    const selector: PatchSelector =
+      candidates.opus !== null ? "no-gpt5-deterministic-skip" : "no-opus-deterministic-skip";
     return {
       findingId,
       patch: null,
       modelId: null,
       skipReason: "models_disagreed",
+      candidates,
+      rationales,
+      selector,
     };
   }
 
@@ -124,6 +170,9 @@ function decideOne(findingId: string, group: readonly ProviderPatchProposal[]): 
     patch: null,
     modelId: null,
     skipReason: reason,
+    candidates,
+    rationales,
+    selector: "no-candidates",
   };
 }
 
