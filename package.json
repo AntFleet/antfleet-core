@@ -50,6 +50,10 @@
     "./providers/patch-gate": {
       "types": "./dist/providers/patch-gate.d.ts",
       "default": "./dist/providers/patch-gate.js"
+    },
+    "./acp/review-contract": {
+      "types": "./dist/acp/review-contract.d.ts",
+      "default": "./dist/acp/review-contract.js"
     }
   },
   "scripts": {
